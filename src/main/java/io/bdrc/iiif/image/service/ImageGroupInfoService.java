@@ -18,6 +18,7 @@ import org.apache.jena.rdf.model.ModelFactory;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import io.bdrc.iiif.core.Application;
 import io.bdrc.iiif.exceptions.IIIFException;
 import io.bdrc.iiif.resolver.ImageGroupInfo;
 
@@ -43,8 +44,12 @@ public class ImageGroupInfoService extends ConcurrentResourceService<ImageGroupI
             builder.setParameter("R_RES", volumeId);
             builder.setParameter("format", "ttl");
             final HttpGet request = new HttpGet(builder.build());
-            response = httpClient.execute(request);
             request.addHeader(HttpHeaders.ACCEPT, "text/turtle");
+            final String priorityToken = Application.getProperty("ldspdiPriorityToken");
+            if (priorityToken != null && !priorityToken.isEmpty()) {
+                request.addHeader("X-BDRC-Priority-Token", priorityToken);
+            }
+            response = httpClient.execute(request);
             int code = response.getStatusLine().getStatusCode();
             if (code != 200) {
                 response.close();

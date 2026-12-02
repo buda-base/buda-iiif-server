@@ -1,10 +1,19 @@
 package io.bdrc.iiif.archives;
 
+import java.io.IOException;
+import java.io.InputStream;
 import java.net.MalformedURLException;
+import java.net.URISyntaxException;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 
+import org.apache.http.HttpHeaders;
+import org.apache.http.client.methods.CloseableHttpResponse;
+import org.apache.http.client.methods.HttpGet;
+import org.apache.http.client.utils.URIBuilder;
+import org.apache.http.impl.client.CloseableHttpClient;
+import org.apache.http.impl.client.HttpClients;
 import org.apache.jena.rdf.model.Model;
 import org.apache.jena.rdf.model.ModelFactory;
 import org.apache.jena.rdf.model.NodeIterator;
@@ -43,13 +52,38 @@ public class PdfItemInfo {
         return meta;
     }
 
-    private PdfItemInfo(String iinstanceQname) {
+    private PdfItemInfo(String iinstanceQname) throws IIIFException {
         super();
         this.model = ModelFactory.createDefaultModel();
         if (iinstanceQname != null) {
             this.iinstanceQname = iinstanceQname;
             log.info("PDF Info Url {}", ITEM_URL_ROOT + iinstanceQname + "&format=ttl");
-            model.read(ITEM_URL_ROOT + iinstanceQname + "&format=ttl", "TURTLE");
+            try {
+                final URIBuilder builder = new URIBuilder(Application.getProperty("dataserver")
+                        + "query/graph/IIIFPres_imageInstanceGraph");
+                builder.setParameter("R_RES", iinstanceQname);
+                builder.setParameter("format", "ttl");
+                final HttpGet request = new HttpGet(builder.build());
+                request.addHeader(HttpHeaders.ACCEPT, "text/turtle");
+                final String priorityToken = Application.getProperty("ldspdiPriorityToken");
+                if (priorityToken != null && !priorityToken.isEmpty()) {
+                    request.addHeader("X-BDRC-Priority-Token", priorityToken);
+                }
+                try (CloseableHttpClient client = HttpClients.createDefault();
+                        CloseableHttpResponse response = client.execute(request)) {
+                    final int statusCode = response.getStatusLine().getStatusCode();
+                    if (statusCode != 200) {
+                        throw new IIIFException(500, statusCode,
+                                "LDS lookup returned an error for " + iinstanceQname,
+                                response.getStatusLine().toString(), "");
+                    }
+                    try (InputStream body = response.getEntity().getContent()) {
+                        model.read(body, null, "TURTLE");
+                    }
+                }
+            } catch (IOException | URISyntaxException e) {
+                throw new IIIFException(500, 5000, e);
+            }
         }
     }
 
